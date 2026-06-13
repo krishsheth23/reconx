@@ -1,0 +1,172 @@
+datasource db {
+  provider = "postgresql"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum VerificationMethod {
+  DNS_TXT
+  HTTP_FILE
+}
+
+enum ScanStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum RiskLevel {
+  NONE
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model User {
+  id           String         @id @default(uuid())
+  email        String         @unique
+  passwordHash String
+  name         String?
+  role         Role           @default(USER)
+  apiKey       String?        @unique
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  projects     Project[]
+  AuditLog     AuditLog[]
+  Notification Notification[]
+}
+
+model Project {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  domains     Domain[]
+}
+
+model Domain {
+  id                 String             @id @default(uuid())
+  name               String // e.g. example.com
+  projectId          String
+  project            Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  isVerified         Boolean            @default(false)
+  verificationToken  String
+  verificationMethod VerificationMethod @default(DNS_TXT)
+  environment        String             @default("Production") // e.g. Production, Staging, Development
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  subdomains         Subdomain[]
+  ScanResult         ScanResult[]
+
+  @@unique([projectId, name])
+}
+
+model Subdomain {
+  id           String        @id @default(uuid())
+  name         String // e.g. api.example.com
+  domainId     String
+  domain       Domain        @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  ipAddress    String?
+  statusCode   Int?
+  responseTime Int? // in ms
+  riskLevel    RiskLevel     @default(NONE)
+  lastSeen     DateTime      @default(now())
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  dnsRecords   DNSRecord[]
+  technologies Technology[]
+  ports        PortService[]
+
+  @@unique([domainId, name])
+}
+
+model DNSRecord {
+  id          String    @id @default(uuid())
+  subdomainId String
+  subdomain   Subdomain @relation(fields: [subdomainId], references: [id], onDelete: Cascade)
+  type        String // A, AAAA, MX, TXT, NS, CNAME
+  value       String
+  ttl         Int?
+  createdAt   DateTime  @default(now())
+
+  @@unique([subdomainId, type, value])
+}
+
+model Technology {
+  id          String    @id @default(uuid())
+  name        String // e.g. React, Nginx, Cloudflare
+  category    String // e.g. Frontend-Framework, Web-Server, CDN
+  version     String?
+  subdomainId String
+  subdomain   Subdomain @relation(fields: [subdomainId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now())
+
+  @@unique([subdomainId, name])
+}
+
+model PortService {
+  id          String    @id @default(uuid())
+  subdomainId String
+  subdomain   Subdomain @relation(fields: [subdomainId], references: [id], onDelete: Cascade)
+  port        Int
+  protocol    String    @default("TCP") // TCP or UDP
+  serviceName String? // e.g. ssh, http, https
+  version     String?
+  riskLevel   RiskLevel @default(NONE)
+  createdAt   DateTime  @default(now())
+
+  @@unique([subdomainId, port])
+}
+
+model ScanResult {
+  id        String     @id @default(uuid())
+  domainId  String
+  domain    Domain     @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  status    ScanStatus @default(PENDING)
+  summary   String? // Summary of scan findings
+  logs      String? // Debug or output logs
+  startedAt DateTime   @default(now())
+  endedAt   DateTime?
+}
+
+model Report {
+  id          String   @id @default(uuid())
+  name        String
+  type        String // PDF, CSV, JSON
+  summary     String?
+  filePath    String
+  createdById String
+  createdAt   DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message   String
+  type      String // ALERT, INFO, SUCCESS
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  action    String
+  details   String?
+  createdAt DateTime @default(now())
+}
